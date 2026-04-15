@@ -1,0 +1,81 @@
+# HandySignalSlot
+
+A lightweight, thread-safe, header-friendly C++17 signal-slot library.
+
+No dependencies beyond the C++ standard library. No macros. No code generation.
+
+## Features
+
+- **Three connection modes** — `Direct` (synchronous), `Async` (std::async), `ThreadPool` (built-in thread pool)
+- **Thread-safe** — All connect / disconnect / emit operations are protected by `std::shared_mutex`
+- **Automatic lifetime management** — Inherit from `Trackable` or use `shared_ptr` / `weak_ptr`; slots are automatically removed when the target object is destroyed
+- **RAII connection handle** — `Connection` and `ScopedConnection` for fine-grained control over slot lifetime
+- **Block / Unblock** — Temporarily suppress a connection without disconnecting
+- **Exception-safe emit** — Exceptions thrown inside slots are caught and swallowed, ensuring all remaining slots still execute
+- **Built-in ThreadPool** — Fixed-size thread pool with optional queue size limit and graceful shutdown
+
+## Requirements
+
+- C++17 compiler (GCC 7+, Clang 5+, MSVC 2017+)
+- CMake 3.16+
+
+## Quick Start
+
+### Build
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+### Install
+
+```bash
+cmake --install build --prefix /your/install/path
+```
+
+### Integrate via CMake
+
+```cmake
+find_package(HandySignalSlot REQUIRED)
+target_link_libraries(your_target PRIVATE HandySignalSlot::HandySignalSlot)
+```
+
+Or simply copy the `include/` and `src/` directories into your project and add the two `.cpp` files to your build.
+
+
+## Project Structure
+
+```
+HandySignalSlot/
+├── include/
+│   ├── Signal.h            // Signal<Args...> — core signal class
+│   ├── SignalData.h         // Internal slot storage (thread-safe)
+│   ├── SignalDataBase.h     // Abstract base for type erasure
+│   ├── Connection.h         // Connection & ScopedConnection
+│   ├── ConnectionFwd.h      // ConnectionId type alias
+│   ├── Trackable.h          // Trackable base class
+│   └── ThreadPool.h         // Built-in thread pool
+├── src/
+│   ├── Connection.cpp
+│   └── Trackable.cpp
+├── examples/
+│   ├── basic_usage.cpp
+│   ├── connection_types.cpp
+│   ├── lifecycle_example.cpp
+│   └── test_advanced.cpp
+├── cmake/
+│   └── HandySignalSlotConfig.cmake.in
+└── CMakeLists.txt
+```
+
+## CMake Options
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `HANDYSIGNALSLOT_BUILD_SHARED` | `OFF` | Build as shared library instead of static |
+| `HANDYSIGNALSLOT_BUILD_EXAMPLES` | `ON` | Build example / test executables |
+
+## License
+
+MIT
