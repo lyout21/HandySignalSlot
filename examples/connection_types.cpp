@@ -12,7 +12,7 @@
 #include <thread>
 #include <chrono>
 #include <memory>
-#include "Signal.h"
+#include "Signal.hpp"
 
 // 示例1：Direct（直连）连接方式
 void example1_direct_connection()

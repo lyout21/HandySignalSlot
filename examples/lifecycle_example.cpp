@@ -11,7 +11,7 @@
 
 #include <iostream>
 #include <memory>
-#include "Signal.h"
+#include "Signal.hpp"
 
 // 示例1：信号对象销毁时自动断开所有连接
 void example1_signal_destruction()

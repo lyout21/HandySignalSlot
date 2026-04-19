@@ -5,12 +5,10 @@
 #include <chrono>
 #include <exception>
 #include <string>
-#include "Signal.h"
+#include "Signal.hpp"
 
 using namespace HandySignalSlot;
 using ThreadPoolType = HandySignalSlot::ThreadPool;
-
-namespace test_advanced {
 
 // 测试辅助宏
 #define TEST_START(name) \
@@ -1102,5 +1100,3 @@ void run_all_tests() {
     std::cout << "所有测试完成" << std::endl;
     std::cout << "========================================" << std::endl;
 }
-
-} // namespace test_advanced

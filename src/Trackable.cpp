@@ -8,7 +8,7 @@ Trackable::ControlBlock::ControlBlock() : token(std::make_shared<int>(0)) {}
 
 Trackable::ControlBlock::~ControlBlock()
 {
-    std::vector<std::pair<std::weak_ptr<SignalDataBase>, Internal::ConnectionId>> snapshot;
+    std::vector<std::pair<std::weak_ptr<SignalDataBase>, ConnectionId>> snapshot;
     {
         std::unique_lock lock(mutex_);
         snapshot = std::move(connections_);
@@ -20,7 +20,7 @@ Trackable::ControlBlock::~ControlBlock()
     }
 }
 
-void Trackable::ControlBlock::registerConnection(std::weak_ptr<SignalDataBase> data, Internal::ConnectionId id)
+void Trackable::ControlBlock::registerConnection(std::weak_ptr<SignalDataBase> data, ConnectionId id)
 {
     if (!data.expired() && id != 0) {
         std::unique_lock lock(mutex_);
@@ -28,7 +28,7 @@ void Trackable::ControlBlock::registerConnection(std::weak_ptr<SignalDataBase> d
     }
 }
 
-void Trackable::ControlBlock::unregisterConnection(const std::weak_ptr<SignalDataBase>& data, Internal::ConnectionId id)
+void Trackable::ControlBlock::unregisterConnection(const std::weak_ptr<SignalDataBase>& data, ConnectionId id)
 {
     if (id == 0)
         return;
@@ -62,13 +62,13 @@ std::weak_ptr<void> Trackable::trackingToken() const noexcept
     return controlBlock_ ? controlBlock_->token : std::weak_ptr<void>();
 }
 
-void Trackable::registerConnection(std::weak_ptr<SignalDataBase> data, Internal::ConnectionId id) const
+void Trackable::registerConnection(std::weak_ptr<SignalDataBase> data, ConnectionId id) const
 {
     if (controlBlock_)
         controlBlock_->registerConnection(std::move(data), id);
 }
 
-void Trackable::unregisterConnection(const std::weak_ptr<SignalDataBase>& data, Internal::ConnectionId id) const
+void Trackable::unregisterConnection(const std::weak_ptr<SignalDataBase>& data, ConnectionId id) const
 {
     if (controlBlock_)
         controlBlock_->unregisterConnection(data, id);

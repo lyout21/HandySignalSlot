@@ -15,11 +15,11 @@ option(HANDYSIGNALSLOT_BUILD_EXAMPLES "Build examples" ON)
 set(HANDYSIGNALSLOT_TARGET HandySignalSlot)
 set(HANDYSIGNALSLOT_HEADERS
     include/Connection.h
-    include/ConnectionFwd.h
-    include/Signal.h
-    include/SignalData.h
+    include/CommonTypes.h
+        include/Signal.hpp
+        include/SignalData.hpp
     include/SignalDataBase.h
-    include/ThreadPool.h
+        include/ThreadPool.hpp
     include/Trackable.h
 )
 set(HANDYSIGNALSLOT_SOURCES

@@ -53,7 +53,7 @@ HandySignalSlot/
 │   ├── SignalData.h         // Internal slot storage (thread-safe)
 │   ├── SignalDataBase.h     // Abstract base for type erasure
 │   ├── Connection.h         // Connection & ScopedConnection
-│   ├── ConnectionFwd.h      // ConnectionId type alias
+│   ├── CommonTypes.h          // 共用类型（ConnectionId、ConnectionType 等）
 │   ├── Trackable.h          // Trackable base class
 │   └── ThreadPool.h         // Built-in thread pool
 ├── src/

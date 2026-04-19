@@ -4,7 +4,7 @@ namespace HandySignalSlot {
 
 Connection::Connection() : signalPtr_(nullptr), id_(0), valid_(false) {}
 
-Connection::Connection(void* signalPtr, std::weak_ptr<SignalDataBase> dataWeakPtr, Internal::ConnectionId id)
+Connection::Connection(void* signalPtr, std::weak_ptr<SignalDataBase> dataWeakPtr, ConnectionId id)
     : signalPtr_(signalPtr), dataWeakPtr_(std::move(dataWeakPtr)), id_(id), valid_(signalPtr != nullptr && id != 0)
 {}
 
@@ -94,7 +94,7 @@ void* Connection::getSignalPtr() const
     return signalPtr_;
 }
 
-Internal::ConnectionId Connection::getId() const
+ConnectionId Connection::getId() const
 {
     return id_;
 }

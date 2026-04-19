@@ -12,7 +12,7 @@
 
 #include <iostream>
 #include <string>
-#include "Signal.h"
+#include "Signal.hpp"
 
 // 示例1：基本连接和发出信号
 void example1_basic_connect_emit()

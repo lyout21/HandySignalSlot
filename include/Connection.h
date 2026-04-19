@@ -1,9 +1,6 @@
 #pragma once
 
-#include "ConnectionFwd.h"
 #include "SignalDataBase.h"
-#include <memory>
-#include <utility>
 
 namespace HandySignalSlot {
 
@@ -15,29 +12,21 @@ class Signal;
  * @brief 连接句柄类
  *
  * 用于管理信号与槽之间的连接。
- * 通过 SignalDataBase 虚接口直接操作，无需 std::function 回调。
- * 支持移动语义，但不支持拷贝（避免重复断开）。
  */
 class Connection {
 private:
     void* signalPtr_;
     std::weak_ptr<SignalDataBase> dataWeakPtr_;
-    Internal::ConnectionId id_;
+    ConnectionId id_;
     bool valid_;
 
 public:
-    /** @brief 默认构造函数（无效连接） */
     Connection();
-
-    /**
-     * @brief 构造函数（用于线程安全地跟踪 Signal 生命周期）
-     */
-    Connection(void* signalPtr, std::weak_ptr<SignalDataBase> dataWeakPtr, Internal::ConnectionId id);
-
-    Connection(Connection&& other) noexcept;
-    Connection& operator=(Connection&& other) noexcept;
-
+    Connection(void* signalPtr, std::weak_ptr<SignalDataBase> dataWeakPtr, ConnectionId id);
     Connection(const Connection&) = delete;
+    Connection(Connection&& other) noexcept;
+
+    Connection& operator=(Connection&& other) noexcept;
     Connection& operator=(const Connection&) = delete;
 
     bool isValid() const;
@@ -53,7 +42,7 @@ public:
     bool blocked() const;
 
     void* getSignalPtr() const;
-    Internal::ConnectionId getId() const;
+    ConnectionId getId() const;
 
     template<typename... Args>
     friend class Signal;
