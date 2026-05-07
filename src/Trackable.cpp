@@ -4,9 +4,9 @@
 
 namespace HandySignalSlot {
 
-Trackable::ControlBlock::ControlBlock() : token(std::make_shared<int>(0)) {}
+TrackableRecord::TrackableRecord() = default;
 
-Trackable::ControlBlock::~ControlBlock()
+TrackableRecord::~TrackableRecord()
 {
     std::vector<std::pair<std::weak_ptr<SignalDataBase>, ConnectionId>> snapshot;
     {
@@ -20,7 +20,7 @@ Trackable::ControlBlock::~ControlBlock()
     }
 }
 
-void Trackable::ControlBlock::registerConnection(std::weak_ptr<SignalDataBase> data, ConnectionId id)
+void TrackableRecord::registerConnection(std::weak_ptr<SignalDataBase> data, ConnectionId id)
 {
     if (!data.expired() && id != 0) {
         std::unique_lock lock(mutex_);
@@ -28,7 +28,7 @@ void Trackable::ControlBlock::registerConnection(std::weak_ptr<SignalDataBase> d
     }
 }
 
-void Trackable::ControlBlock::unregisterConnection(const std::weak_ptr<SignalDataBase>& data, ConnectionId id)
+void TrackableRecord::unregisterConnection(const std::weak_ptr<SignalDataBase>& data, ConnectionId id)
 {
     if (id == 0)
         return;
@@ -41,37 +41,23 @@ void Trackable::ControlBlock::unregisterConnection(const std::weak_ptr<SignalDat
         connections_.erase(it);
 }
 
-Trackable::Trackable() : controlBlock_(std::make_unique<ControlBlock>()) {}
+Trackable::Trackable() : record_(std::make_shared<TrackableRecord>()) {}
 
-Trackable::Trackable(Trackable&& other) noexcept : controlBlock_(std::move(other.controlBlock_)) {}
-
-Trackable& Trackable::operator=(Trackable&& other) noexcept
+std::weak_ptr<TrackableRecord> Trackable::trackableRecord() const noexcept
 {
-    if (this != &other)
-        controlBlock_ = std::move(other.controlBlock_);
-    return *this;
-}
-
-bool Trackable::isValid() const noexcept
-{
-    return controlBlock_ != nullptr;
-}
-
-std::weak_ptr<void> Trackable::trackingToken() const noexcept
-{
-    return controlBlock_ ? controlBlock_->token : std::weak_ptr<void>();
+    return record_;
 }
 
 void Trackable::registerConnection(std::weak_ptr<SignalDataBase> data, ConnectionId id) const
 {
-    if (controlBlock_)
-        controlBlock_->registerConnection(std::move(data), id);
+    if (record_)
+        record_->registerConnection(std::move(data), id);
 }
 
 void Trackable::unregisterConnection(const std::weak_ptr<SignalDataBase>& data, ConnectionId id) const
 {
-    if (controlBlock_)
-        controlBlock_->unregisterConnection(data, id);
+    if (record_)
+        record_->unregisterConnection(data, id);
 }
 
 } // namespace HandySignalSlot

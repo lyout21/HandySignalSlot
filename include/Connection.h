@@ -4,7 +4,6 @@
 
 namespace HandySignalSlot {
 
-// 前向声明，仅用于 friend
 template<typename... Args>
 class Signal;
 
@@ -15,14 +14,14 @@ class Signal;
  */
 class Connection {
 private:
-    void* signalPtr_;
-    std::weak_ptr<SignalDataBase> dataWeakPtr_;
+    void* signal_ptr_;
+    std::weak_ptr<SignalDataBase> data_weak_ptr_;
     ConnectionId id_;
     bool valid_;
 
 public:
     Connection();
-    Connection(void* signalPtr, std::weak_ptr<SignalDataBase> dataWeakPtr, ConnectionId id);
+    Connection(void* signal_ptr, std::weak_ptr<SignalDataBase> data_weak_ptr, ConnectionId id);
     Connection(const Connection&) = delete;
     Connection(Connection&& other) noexcept;
 

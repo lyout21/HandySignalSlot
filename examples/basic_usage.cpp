@@ -11,7 +11,9 @@
  */
 
 #include <iostream>
+#include <memory>
 #include <string>
+#include <utility>
 #include "Signal.hpp"
 
 // 示例1：基本连接和发出信号
@@ -82,6 +84,19 @@ void function_pointer_handler(int x)
 {
     std::cout << "函数指针处理: " << x << std::endl;
 }
+
+struct BasicMethodReceiver {
+    explicit BasicMethodReceiver(std::string name)
+        : name_(std::move(name))
+    {}
+
+    void handle(int x) {
+        std::cout << name_ << " 编译期成员函数处理: " << x << std::endl;
+    }
+
+private:
+    std::string name_;
+};
 } // namespace
 
 void example4_function_pointer()
@@ -117,10 +132,38 @@ void example5_function_object()
     signal.emit(42);
 }
 
-// 示例6：连接管理
-void example6_connection_management()
+// 示例6：编译期成员函数连接
+void example6_compile_time_member_function()
 {
-    std::cout << "\n=== 示例6：连接管理 ===" << std::endl;
+    std::cout << "\n=== 示例6：编译期成员函数连接 ===" << std::endl;
+
+    HandySignalSlot::Signal<int> signal;
+
+    BasicMethodReceiver rawReceiver("raw pointer");
+
+    // 成员函数作为模板参数传入，原始指针版本走成员函数 thunk 快路径
+    signal.connect<&BasicMethodReceiver::handle>(&rawReceiver);
+
+    auto sharedReceiver = std::make_shared<BasicMethodReceiver>("weak_ptr");
+    std::weak_ptr<BasicMethodReceiver> weakReceiver = sharedReceiver;
+
+    // weak_ptr 版本不会延长对象生命周期，对象销毁后自动跳过调用
+    signal.connect<&BasicMethodReceiver::handle>(weakReceiver);
+
+    std::cout << "对象存活时:" << std::endl;
+    signal.emit(10);
+
+    sharedReceiver.reset();
+    signal.cleanupInvalidConnections();
+
+    std::cout << "weak_ptr 对象销毁后:" << std::endl;
+    signal.emit(20);
+}
+
+// 示例7：连接管理
+void example7_connection_management()
+{
+    std::cout << "\n=== 示例7：连接管理 ===" << std::endl;
     
     HandySignalSlot::Signal<int> signal;
     
@@ -148,10 +191,10 @@ void example6_connection_management()
     signal.emit(30);  // 不会调用任何槽函数
 }
 
-// 示例7：ScopedConnection（RAII 自动断开）
-void example7_scoped_connection()
+// 示例8：ScopedConnection（RAII 自动断开）
+void example8_scoped_connection()
 {
-    std::cout << "\n=== 示例7：ScopedConnection（RAII 自动断开） ===" << std::endl;
+    std::cout << "\n=== 示例8：ScopedConnection（RAII 自动断开） ===" << std::endl;
     
     HandySignalSlot::Signal<int> signal;
     
@@ -169,10 +212,10 @@ void example7_scoped_connection()
     signal.emit(20);  // 不会调用槽函数
 }
 
-// 示例8：block/unblock（屏蔽连接）
-void example8_block_unblock()
+// 示例9：block/unblock（屏蔽连接）
+void example9_block_unblock()
 {
-    std::cout << "\n=== 示例8：block/unblock（屏蔽连接） ===" << std::endl;
+    std::cout << "\n=== 示例9：block/unblock（屏蔽连接） ===" << std::endl;
     
     HandySignalSlot::Signal<int> signal;
     
@@ -199,10 +242,10 @@ void example8_block_unblock()
     signal.emit(30);
 }
 
-// 示例9：无参数信号
-void example9_no_parameters()
+// 示例10：无参数信号
+void example10_no_parameters()
 {
-    std::cout << "\n=== 示例9：无参数信号 ===" << std::endl;
+    std::cout << "\n=== 示例10：无参数信号 ===" << std::endl;
     
     // 创建无参数信号
     HandySignalSlot::Signal<> signal;
@@ -225,10 +268,11 @@ void run_basic_usage_examples()
     example3_multiple_slots();
     example4_function_pointer();
     example5_function_object();
-    example6_connection_management();
-    example7_scoped_connection();
-    example8_block_unblock();
-    example9_no_parameters();
+    example6_compile_time_member_function();
+    example7_connection_management();
+    example8_scoped_connection();
+    example9_block_unblock();
+    example10_no_parameters();
     
     std::cout << "\n========================================" << std::endl;
     std::cout << "所有示例执行完成" << std::endl;

@@ -26,33 +26,33 @@ public:
 private:
     std::vector<std::thread> workers_;
     std::queue<std::function<void()>> tasks_;
-    mutable std::mutex queueMutex_;
+    mutable std::mutex queue_mutex_;
     std::condition_variable condition_;
-    std::condition_variable notFullCondition_;
+    std::condition_variable not_full_condition_;
     std::atomic<bool> stop_;
     std::atomic<State> state_;
-    std::atomic<size_t> activeTasks_;
-    size_t maxQueueSize_;
+    std::atomic<size_t> active_tasks_;
+    size_t max_queue_size_;
 
 public:
     /**
-     * @param numThreads 工作线程数量，默认为硬件并发数
-     * @param maxQueueSize 任务队列最大大小，0 表示无限制
+     * @param num_threads 工作线程数量，默认为硬件并发数
+     * @param max_queue_size 任务队列最大大小，0 表示无限制
      */
-    explicit ThreadPool(size_t numThreads = std::thread::hardware_concurrency(),
-                       size_t maxQueueSize = 0)
-        : stop_(false), state_(State::Running), activeTasks_(0), maxQueueSize_(maxQueueSize) {
-        if (numThreads == 0) {
-            numThreads = 1;
+    explicit ThreadPool(size_t num_threads = std::thread::hardware_concurrency(),
+                       size_t max_queue_size = 0)
+        : stop_(false), state_(State::Running), active_tasks_(0), max_queue_size_(max_queue_size) {
+        if (num_threads == 0) {
+            num_threads = 1;
         }
 
-        for (size_t i = 0; i < numThreads; ++i) {
+        for (size_t i = 0; i < num_threads; ++i) {
             workers_.emplace_back([this] {
                 while (true) {
                     std::function<void()> task;
 
                     {
-                        std::unique_lock<std::mutex> lock(queueMutex_);
+                        std::unique_lock<std::mutex> lock(queue_mutex_);
 
                         condition_.wait(lock, [this] {
                             return stop_.load(std::memory_order_relaxed) || !tasks_.empty();
@@ -65,18 +65,18 @@ public:
                         task = std::move(tasks_.front());
                         tasks_.pop();
 
-                        if (maxQueueSize_ > 0) {
-                            notFullCondition_.notify_one();
+                        if (max_queue_size_ > 0) {
+                            not_full_condition_.notify_one();
                         }
                     }
 
                     if (task) {
-                        activeTasks_.fetch_add(1, std::memory_order_relaxed);
+                        active_tasks_.fetch_add(1, std::memory_order_relaxed);
                         try {
                             task();
                         } catch (...) {
                         }
-                        activeTasks_.fetch_sub(1, std::memory_order_relaxed);
+                        active_tasks_.fetch_sub(1, std::memory_order_relaxed);
                     }
                 }
             });
@@ -108,15 +108,15 @@ public:
         std::future<ReturnType> result = task->get_future();
 
         {
-            std::unique_lock<std::mutex> lock(queueMutex_);
+            std::unique_lock<std::mutex> lock(queue_mutex_);
 
             if (state_.load(std::memory_order_acquire) != State::Running) {
                 throw std::runtime_error("ThreadPool is not running");
             }
 
-            if (maxQueueSize_ > 0) {
-                notFullCondition_.wait(lock, [this] {
-                    return tasks_.size() < maxQueueSize_ || state_.load(std::memory_order_relaxed) != State::Running;
+            if (max_queue_size_ > 0) {
+                not_full_condition_.wait(lock, [this] {
+                    return tasks_.size() < max_queue_size_ || state_.load(std::memory_order_relaxed) != State::Running;
                 });
 
                 if (state_.load(std::memory_order_acquire) != State::Running) {
@@ -150,15 +150,15 @@ public:
         std::future<R> result = task->get_future();
 
         {
-            std::unique_lock<std::mutex> lock(queueMutex_);
+            std::unique_lock<std::mutex> lock(queue_mutex_);
 
             if (state_.load(std::memory_order_acquire) != State::Running) {
                 throw std::runtime_error("ThreadPool is not running");
             }
 
-            if (maxQueueSize_ > 0) {
-                notFullCondition_.wait(lock, [this] {
-                    return tasks_.size() < maxQueueSize_ || state_.load(std::memory_order_relaxed) != State::Running;
+            if (max_queue_size_ > 0) {
+                not_full_condition_.wait(lock, [this] {
+                    return tasks_.size() < max_queue_size_ || state_.load(std::memory_order_relaxed) != State::Running;
                 });
 
                 if (state_.load(std::memory_order_acquire) != State::Running) {
@@ -192,15 +192,15 @@ public:
         std::future<R> result = task->get_future();
 
         {
-            std::unique_lock<std::mutex> lock(queueMutex_);
+            std::unique_lock<std::mutex> lock(queue_mutex_);
 
             if (state_.load(std::memory_order_acquire) != State::Running) {
                 throw std::runtime_error("ThreadPool is not running");
             }
 
-            if (maxQueueSize_ > 0) {
-                notFullCondition_.wait(lock, [this] {
-                    return tasks_.size() < maxQueueSize_ || state_.load(std::memory_order_relaxed) != State::Running;
+            if (max_queue_size_ > 0) {
+                not_full_condition_.wait(lock, [this] {
+                    return tasks_.size() < max_queue_size_ || state_.load(std::memory_order_relaxed) != State::Running;
                 });
 
                 if (state_.load(std::memory_order_acquire) != State::Running) {
@@ -228,8 +228,8 @@ public:
                                            std::memory_order_acq_rel)) {
             stop_.store(true, std::memory_order_release);
             condition_.notify_all();
-            if (maxQueueSize_ > 0) {
-                notFullCondition_.notify_all();
+            if (max_queue_size_ > 0) {
+                not_full_condition_.notify_all();
             }
         }
     }
@@ -260,15 +260,15 @@ public:
     }
 
     size_t getMaxQueueSize() const {
-        return maxQueueSize_;
+        return max_queue_size_;
     }
 
     size_t activeTaskCount() const {
-        return activeTasks_.load(std::memory_order_relaxed);
+        return active_tasks_.load(std::memory_order_relaxed);
     }
 
     size_t pendingTaskCount() const {
-        std::lock_guard<std::mutex> lock(queueMutex_);
+        std::lock_guard<std::mutex> lock(queue_mutex_);
         return tasks_.size();
     }
 

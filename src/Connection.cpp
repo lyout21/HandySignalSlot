@@ -2,17 +2,17 @@
 
 namespace HandySignalSlot {
 
-Connection::Connection() : signalPtr_(nullptr), id_(0), valid_(false) {}
+Connection::Connection() : signal_ptr_(nullptr), id_(0), valid_(false) {}
 
-Connection::Connection(void* signalPtr, std::weak_ptr<SignalDataBase> dataWeakPtr, ConnectionId id)
-    : signalPtr_(signalPtr), dataWeakPtr_(std::move(dataWeakPtr)), id_(id), valid_(signalPtr != nullptr && id != 0)
+Connection::Connection(void* signal_ptr, std::weak_ptr<SignalDataBase> data_weak_ptr, ConnectionId id)
+    : signal_ptr_(signal_ptr), data_weak_ptr_(std::move(data_weak_ptr)), id_(id), valid_(signal_ptr != nullptr && id != 0)
 {}
 
 Connection::Connection(Connection&& other) noexcept
-    : signalPtr_(other.signalPtr_), dataWeakPtr_(std::move(other.dataWeakPtr_)),
+    : signal_ptr_(other.signal_ptr_), data_weak_ptr_(std::move(other.data_weak_ptr_)),
       id_(other.id_), valid_(other.valid_)
 {
-    other.signalPtr_ = nullptr;
+    other.signal_ptr_ = nullptr;
     other.id_ = 0;
     other.valid_ = false;
 }
@@ -22,11 +22,11 @@ Connection& Connection::operator=(Connection&& other) noexcept
     if (this != &other) {
         if (valid_)
             disconnect();
-        signalPtr_ = other.signalPtr_;
-        dataWeakPtr_ = std::move(other.dataWeakPtr_);
+        signal_ptr_ = other.signal_ptr_;
+        data_weak_ptr_ = std::move(other.data_weak_ptr_);
         id_ = other.id_;
         valid_ = other.valid_;
-        other.signalPtr_ = nullptr;
+        other.signal_ptr_ = nullptr;
         other.id_ = 0;
         other.valid_ = false;
     }
@@ -40,9 +40,9 @@ bool Connection::isValid() const
 
 bool Connection::connected() const
 {
-    if (!valid_ || signalPtr_ == nullptr)
+    if (!valid_ || signal_ptr_ == nullptr)
         return false;
-    auto data = dataWeakPtr_.lock();
+    auto data = data_weak_ptr_.lock();
     if (!data)
         return false;
     return data->isConnectionValid(id_);
@@ -50,40 +50,40 @@ bool Connection::connected() const
 
 void Connection::disconnect()
 {
-    if (!valid_ || signalPtr_ == nullptr)
+    if (!valid_ || signal_ptr_ == nullptr)
         return;
-    auto data = dataWeakPtr_.lock();
+    auto data = data_weak_ptr_.lock();
     if (data)
         data->disconnectConnection(id_);
-    signalPtr_ = nullptr;
-    dataWeakPtr_.reset();
+    signal_ptr_ = nullptr;
+    data_weak_ptr_.reset();
     id_ = 0;
     valid_ = false;
 }
 
 void Connection::block()
 {
-    if (!valid_ || signalPtr_ == nullptr)
+    if (!valid_ || signal_ptr_ == nullptr)
         return;
-    auto data = dataWeakPtr_.lock();
+    auto data = data_weak_ptr_.lock();
     if (data)
         data->setConnectionBlocked(id_, true);
 }
 
 void Connection::unblock()
 {
-    if (!valid_ || signalPtr_ == nullptr)
+    if (!valid_ || signal_ptr_ == nullptr)
         return;
-    auto data = dataWeakPtr_.lock();
+    auto data = data_weak_ptr_.lock();
     if (data)
         data->setConnectionBlocked(id_, false);
 }
 
 bool Connection::blocked() const
 {
-    if (!valid_ || signalPtr_ == nullptr)
+    if (!valid_ || signal_ptr_ == nullptr)
         return false;
-    auto data = dataWeakPtr_.lock();
+    auto data = data_weak_ptr_.lock();
     if (!data)
         return false;
     return data->isConnectionBlocked(id_);
@@ -91,7 +91,7 @@ bool Connection::blocked() const
 
 void* Connection::getSignalPtr() const
 {
-    return signalPtr_;
+    return signal_ptr_;
 }
 
 ConnectionId Connection::getId() const

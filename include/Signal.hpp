@@ -3,6 +3,8 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
+#include <thread>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -18,58 +20,58 @@ namespace HandySignalSlot
     template<typename... Args>
     class Signal
     {
-    public:
-        using Slot = typename SignalData<Args...>::Slot;
-
     private:
+        using Slot = typename SignalData<Args...>::Slot;
+        using SlotInfo = typename SignalData<Args...>::SlotInfo;
+        using SlotHandle = typename SignalData<Args...>::SlotHandle;
+        using FunctionPtr = void (*)(Args...);
+
         std::shared_ptr<SignalData<Args...>> data_;
 
-        using SlotInfo = typename SignalData<Args...>::SlotInfo;
-
-        template<typename T, typename = void>
-        struct has_trackingToken : std::false_type {};
-
         template<typename T>
-        struct has_trackingToken<T, std::void_t<decltype(std::declval<const T &>().trackingToken())>>
-                : std::true_type {};
-
-        template<typename T, typename = void>
-        struct has_registerConnection : std::false_type {};
-
-        template<typename T>
-        struct has_registerConnection<T, std::void_t<decltype(
-                std::declval<const T &>().registerConnection(
-                        std::declval<std::weak_ptr<SignalDataBase>>(), ConnectionId{}))>>
-                : std::true_type {};
-
-        template<typename T>
-        std::weak_ptr<void> getTrackingToken(T *obj) const
+        std::weak_ptr<TrackableRecord> getTrackableRecord(T *obj) const
         {
-            if constexpr (has_trackingToken<T>::value)
+            if constexpr (std::is_base_of_v<Trackable, T>)
             {
                 if (obj != nullptr)
                 {
-                    return obj->trackingToken();
+                    return obj->trackableRecord();
                 }
             }
-            return std::weak_ptr<void>();
+            return std::weak_ptr<TrackableRecord>();
         }
 
         template<typename T>
-        void registerConnection(T *obj, std::weak_ptr<SignalDataBase> weakData, ConnectionId connectionId)
+        void registerConnection(T *obj, std::weak_ptr<SignalDataBase> weak_data, ConnectionId connection_id)
         {
-            if constexpr (has_registerConnection<T>::value)
+            if constexpr (std::is_base_of_v<Trackable, T>)
             {
                 if (obj != nullptr)
-                    obj->registerConnection(std::move(weakData), connectionId);
+                    obj->registerConnection(std::move(weak_data), connection_id);
             }
         }
 
+        /**
+         * @brief 连接实现：接收已构造好的 Slot（无生命周期跟踪）
+         */
+        Connection connectImpl(Slot &&slot,
+                               ConnectionType type,
+                               const std::shared_ptr<ThreadPool> &pool)
+        {
+            if (type == ConnectionType::ThreadPool && !pool)
+            {
+                return Connection();
+            }
+
+            ConnectionId id = data_->getNextIdAndIncrement();
+            data_->emplaceNewSlot(SlotInfo(std::move(slot), id, type, pool));
+            return Connection(this, std::weak_ptr<SignalDataBase>(data_), id);
+        }
+
         std::pair<Connection, ConnectionId> connectImpl(Slot &&slot,
-                                                          ConnectionType type,
-                                                          const std::shared_ptr<ThreadPool> &pool,
-                                                          std::weak_ptr<void> &&token,
-                                                          const Trackable *trackableObj = nullptr)
+                                                        ConnectionType type,
+                                                        const std::shared_ptr<ThreadPool> &pool,
+                                                        std::weak_ptr<void> &&token)
         {
             if (type == ConnectionType::ThreadPool && !pool)
             {
@@ -77,32 +79,40 @@ namespace HandySignalSlot
             }
 
             ConnectionId id = data_->getNextIdAndIncrement();
-            SlotInfo slotInfo(std::move(slot), id, type, pool, std::move(token));
-            slotInfo.trackableObject = trackableObj;
-
-            if (trackableObj != nullptr)
-            {
-                data_->emplaceNewSlot(std::move(slotInfo), [&]
-                {
-                    registerConnection(trackableObj, std::weak_ptr<SignalDataBase>(data_), id);
-                });
-            }
-            else
-            {
-                data_->emplaceNewSlot(std::move(slotInfo));
-            }
+            SlotInfo slot_info(std::move(slot), id, type, pool, std::move(token));
+            data_->emplaceNewSlot(std::move(slot_info));
 
             return std::make_pair(Connection(this, std::weak_ptr<SignalDataBase>(data_), id), id);
         }
 
-        std::pair<Connection, ConnectionId> connectImpl(const Slot &slot,
-                                                          ConnectionType type,
-                                                          const std::shared_ptr<ThreadPool> &pool,
-                                                          const std::weak_ptr<void> &token)
+        template<typename T>
+        std::pair<Connection, ConnectionId> connectImpl(Slot &&slot,
+                                                        ConnectionType type,
+                                                        const std::shared_ptr<ThreadPool> &pool,
+                                                        std::weak_ptr<TrackableRecord> &&trackable_record,
+                                                        T *trackable_obj)
         {
-            Slot slot_copy = slot;
-            std::weak_ptr<void> token_copy = token;
-            return connectImpl(std::move(slot_copy), type, pool, std::move(token_copy));
+            if (type == ConnectionType::ThreadPool && !pool)
+            {
+                return std::make_pair(Connection(), 0);
+            }
+
+            ConnectionId id = data_->getNextIdAndIncrement();
+            SlotInfo slot_info(std::move(slot), id, type, pool, std::move(trackable_record));
+
+            if (trackable_obj != nullptr)
+            {
+                data_->emplaceNewSlot(std::move(slot_info), [&]
+                {
+                    registerConnection(trackable_obj, std::weak_ptr<SignalDataBase>(data_), id);
+                });
+            }
+            else
+            {
+                data_->emplaceNewSlot(std::move(slot_info));
+            }
+
+            return std::make_pair(Connection(this, std::weak_ptr<SignalDataBase>(data_), id), id);
         }
 
     public:
@@ -125,65 +135,88 @@ namespace HandySignalSlot
         Signal &operator=(Signal &&) = delete;
 
         /**
-         * @brief 连接槽函数（右值引用版本）
+         * @brief 连接函数指针
          */
-        Connection connect(Slot &&slot,
+        Connection connect(FunctionPtr func,
                            ConnectionType type = ConnectionType::Direct,
                            const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            if (type == ConnectionType::ThreadPool && !pool)
+            return connectImpl(Slot::fromFunctionPointer(func), type, pool);
+        }
+
+        /**
+         * @brief 连接 lambda、仿函数、std::function 等可调用对象（通过 SFINAE 排除成员函数指针）
+         */
+        template<typename F, typename = std::enable_if_t<
+                !std::is_member_pointer_v<std::decay_t<F>> &&
+                std::is_invocable_v<std::decay_t<F> &, Args...>>>
+        Connection connect(F &&func,
+                           ConnectionType type = ConnectionType::Direct,
+                           const std::shared_ptr<ThreadPool> &pool = nullptr)
+        {
+            return connectImpl(Slot(std::forward<F>(func)), type, pool);
+        }
+
+        /**
+         * @brief 连接编译期成员函数（thunk 快路径版本）
+         */
+        template<auto Method, typename T>
+        Connection connect(T *obj,
+                           ConnectionType type = ConnectionType::Direct,
+                           const std::shared_ptr<ThreadPool> &pool = nullptr)
+        {
+            static_assert(std::is_invocable_v<decltype(Method), T *, Args...> ||
+                          std::is_invocable_v<decltype(Method), const T *, Args...>,
+                          "Method must be invocable with T* and signal arguments");
+
+            Slot slot_func = Slot::template fromMember<Method, T>(obj);
+
+            if constexpr (std::is_base_of_v<Trackable, T>)
             {
-                return Connection();
+                std::weak_ptr<TrackableRecord> trackable_record = getTrackableRecord(obj);
+                return connectImpl(std::move(slot_func), type, pool, std::move(trackable_record), obj).first;
             }
-
-            ConnectionId id = data_->getNextIdAndIncrement();
-            data_->emplaceNewSlot(SlotInfo(std::move(slot), id, type, pool));
-            return Connection(this, std::weak_ptr<SignalDataBase>(data_), id);
+            else
+            {
+                return connectImpl(std::move(slot_func), type, pool);
+            }
         }
 
         /**
-         * @brief 连接槽函数（左值引用版本）
+         * @brief 连接编译期成员函数（shared_ptr 生命周期跟踪版本）
          */
-        Connection connect(const Slot &slot,
+        template<auto Method, typename T>
+        Connection connect(std::shared_ptr<T> obj,
                            ConnectionType type = ConnectionType::Direct,
                            const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            Slot slot_copy = slot;
-            return connect(std::move(slot_copy), type, pool);
+            static_assert(std::is_invocable_v<decltype(Method), T *, Args...> ||
+                          std::is_invocable_v<decltype(Method), const T *, Args...>,
+                          "Method must be invocable with T* and signal arguments");
+
+            std::weak_ptr<T> weak_obj = obj;
+            Slot slot_func = Slot::template fromWeakMember<Method, T>(weak_obj);
+
+            std::weak_ptr<void> token(weak_obj);
+            return connectImpl(std::move(slot_func), type, pool, std::move(token)).first;
         }
 
         /**
-         * @brief 连接槽函数（带跟踪令牌，右值引用版本）
+         * @brief 连接编译期成员函数（weak_ptr 生命周期跟踪版本）
          */
-        Connection connect(Slot &&slot,
-                           ConnectionType type,
-                           const std::shared_ptr<ThreadPool> &pool,
-                           std::weak_ptr<void> &&token)
-        {
-            return connectImpl(std::move(slot), type, pool, std::move(token)).first;
-        }
-
-        /**
-         * @brief 连接槽函数（带跟踪令牌，左值引用版本）
-         */
-        Connection connect(const Slot &slot,
-                           ConnectionType type,
-                           const std::shared_ptr<ThreadPool> &pool,
-                           const std::weak_ptr<void> &token)
-        {
-            return connectImpl(slot, type, pool, token).first;
-        }
-
-        /**
-         * @brief 连接任意可调用对象
-         */
-        template<typename F>
-        Connection connect(F &&slot,
+        template<auto Method, typename T>
+        Connection connect(std::weak_ptr<T> obj,
                            ConnectionType type = ConnectionType::Direct,
                            const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            Slot slot_func(std::forward<F>(slot));
-            return connect(std::move(slot_func), type, pool);
+            static_assert(std::is_invocable_v<decltype(Method), T *, Args...> ||
+                          std::is_invocable_v<decltype(Method), const T *, Args...>,
+                          "Method must be invocable with T* and signal arguments");
+
+            Slot slot_func = Slot::template fromWeakMember<Method, T>(obj);
+
+            std::weak_ptr<void> token(obj);
+            return connectImpl(std::move(slot_func), type, pool, std::move(token)).first;
         }
 
         /**
@@ -195,16 +228,17 @@ namespace HandySignalSlot
                 ConnectionType type = ConnectionType::Direct,
                 const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            Slot slot_func = [obj, method](Args... args)
-            {
-                if (obj != nullptr)
-                {
-                    std::invoke(method, obj, std::forward<Args>(args)...);
-                }
-            };
+            Slot slot_func = Slot::template fromMember<T>(obj, method);
 
-            std::weak_ptr<void> token = getTrackingToken(obj);
-            return connectImpl(std::move(slot_func), type, pool, std::move(token), obj).first;
+            if constexpr (std::is_base_of_v<Trackable, T>)
+            {
+                std::weak_ptr<TrackableRecord> trackable_record = getTrackableRecord(obj);
+                return connectImpl(std::move(slot_func), type, pool, std::move(trackable_record), obj).first;
+            }
+            else
+            {
+                return connectImpl(std::move(slot_func), type, pool);
+            }
         }
 
         /**
@@ -216,16 +250,17 @@ namespace HandySignalSlot
                 ConnectionType type = ConnectionType::Direct,
                 const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            Slot slot_func = [obj, method](Args... args)
-            {
-                if (obj != nullptr)
-                {
-                    std::invoke(method, obj, std::forward<Args>(args)...);
-                }
-            };
+            Slot slot_func = Slot::template fromMember<T>(obj, method);
 
-            std::weak_ptr<void> token = getTrackingToken(obj);
-            return connectImpl(std::move(slot_func), type, pool, std::move(token), obj).first;
+            if constexpr (std::is_base_of_v<Trackable, T>)
+            {
+                std::weak_ptr<TrackableRecord> trackable_record = getTrackableRecord(obj);
+                return connectImpl(std::move(slot_func), type, pool, std::move(trackable_record), obj).first;
+            }
+            else
+            {
+                return connectImpl(std::move(slot_func), type, pool);
+            }
         }
 
         /**
@@ -237,18 +272,11 @@ namespace HandySignalSlot
                 ConnectionType type = ConnectionType::Direct,
                 const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            std::weak_ptr<T> weakObj = obj;
-            Slot slot_func = [weakObj, method](Args... args)
-            {
-                auto locked = weakObj.lock();
-                if (locked)
-                {
-                    std::invoke(method, locked.get(), std::forward<Args>(args)...);
-                }
-            };
+            std::weak_ptr<T> weak_obj = obj;
+            Slot slot_func = Slot::template fromWeakMember<T>(weak_obj, method);
 
-            std::weak_ptr<void> token(weakObj);
-            return connect(std::move(slot_func), type, pool, std::move(token));
+            std::weak_ptr<void> token(weak_obj);
+            return connectImpl(std::move(slot_func), type, pool, std::move(token)).first;
         }
 
         /**
@@ -260,18 +288,11 @@ namespace HandySignalSlot
                 ConnectionType type = ConnectionType::Direct,
                 const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            std::weak_ptr<T> weakObj = obj;
-            Slot slot_func = [weakObj, method](Args... args)
-            {
-                auto locked = weakObj.lock();
-                if (locked)
-                {
-                    std::invoke(method, locked.get(), std::forward<Args>(args)...);
-                }
-            };
+            std::weak_ptr<T> weak_obj = obj;
+            Slot slot_func = Slot::template fromWeakMember<T>(weak_obj, method);
 
-            std::weak_ptr<void> token(weakObj);
-            return connect(std::move(slot_func), type, pool, std::move(token));
+            std::weak_ptr<void> token(weak_obj);
+            return connectImpl(std::move(slot_func), type, pool, std::move(token)).first;
         }
 
         /**
@@ -283,17 +304,10 @@ namespace HandySignalSlot
                 ConnectionType type = ConnectionType::Direct,
                 const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            Slot slot_func = [obj, method](Args... args)
-            {
-                auto locked = obj.lock();
-                if (locked)
-                {
-                    std::invoke(method, locked.get(), std::forward<Args>(args)...);
-                }
-            };
+            Slot slot_func = Slot::template fromWeakMember<T>(obj, method);
 
             std::weak_ptr<void> token(obj);
-            return connect(std::move(slot_func), type, pool, std::move(token));
+            return connectImpl(std::move(slot_func), type, pool, std::move(token)).first;
         }
 
         /**
@@ -305,35 +319,28 @@ namespace HandySignalSlot
                 ConnectionType type = ConnectionType::Direct,
                 const std::shared_ptr<ThreadPool> &pool = nullptr)
         {
-            Slot slot_func = [obj, method](Args... args)
-            {
-                auto locked = obj.lock();
-                if (locked)
-                {
-                    std::invoke(method, locked.get(), std::forward<Args>(args)...);
-                }
-            };
+            Slot slot_func = Slot::template fromWeakMember<T>(obj, method);
 
             std::weak_ptr<void> token(obj);
-            return connect(std::move(slot_func), type, pool, std::move(token));
+            return connectImpl(std::move(slot_func), type, pool, std::move(token)).first;
         }
 
         /**
          * @brief 断开指定连接
          */
-        void disconnect(Connection conn)
+        void disconnect(Connection connection)
         {
-            if (!conn.isValid())
+            if (!connection.isValid())
             {
                 return;
             }
 
-            if (conn.getSignalPtr() != this)
+            if (connection.getSignalPtr() != this)
             {
                 return;
             }
 
-            data_->disconnectConnection(conn.getId());
+            data_->disconnectConnection(connection.getId());
         }
 
         /**
@@ -369,25 +376,56 @@ namespace HandySignalSlot
         }
 
         /**
+         * @brief 手动清理已失效的自动跟踪连接，返回实际清理数量。
+         *
+         * emit() 只过滤有效快照，不会修改连接列表；需要让 connectionCount()
+         * 排除已失效连接时可调用此接口。
+         */
+        size_t cleanupInvalidConnections()
+        {
+            return data_->cleanupInvalidConnections();
+        }
+
+        size_t connectionCount() const
+        {
+            return data_->connectionCount();
+        }
+        
+        /**
          * @brief 发出信号
          */
         void emit(Args... args)
         {
-            std::vector<SlotInfo> snapshot = data_->getSlotsSnapshotForEmit();
+            std::vector<SlotHandle> snapshot = data_->getSlotsSnapshot();
             if (snapshot.empty())
             {
                 return;
             }
-            const auto refs = std::make_tuple(std::forward<Args>(args)...);
-            for (auto &slotInfo : snapshot)
+
+            using OwnedArgs = std::tuple<std::decay_t<Args>...>;
+            std::optional<OwnedArgs> owned;
+            auto ensure_owned = [&]() -> const OwnedArgs &
             {
-                switch (slotInfo.type)
+                if (!owned)
+                {
+                    owned.emplace(args...);
+                }
+                return *owned;
+            };
+
+            // Async 槽通过 std::async 启动并行执行，future 收集到本地 vector，
+            // 函数末尾 vector 析构时统一等待全部完成（fork-join 语义）。
+            std::vector<std::future<void>> async_futures;
+
+            for (auto &slot_info : snapshot)
+            {
+                switch (slot_info->type)
                 {
                     case ConnectionType::Direct:
                     {
                         try
                         {
-                            std::apply(slotInfo.slot, refs);
+                            slot_info->slot(args...);
                         }
                         catch (...)
                         {
@@ -397,33 +435,59 @@ namespace HandySignalSlot
 
                     case ConnectionType::Async:
                     {
-                        (void)std::async(std::launch::async,
-                                         [slot = std::move(slotInfo.slot), argsTuple = refs]() mutable
-                                         {
-                                             try
-                                             {
-                                                 std::apply(slot, std::move(argsTuple));
-                                             }
-                                             catch (...)
-                                             {
-                                             }
-                                         });
+                        try
+                        {
+                            async_futures.emplace_back(std::async(std::launch::async,
+                                                                  [slot_info, args_tuple = ensure_owned()]() mutable
+                                                                  {
+                                                                      try
+                                                                      {
+                                                                          std::apply(slot_info->slot, std::move(args_tuple));
+                                                                      }
+                                                                      catch (...)
+                                                                      {
+                                                                      }
+                                                                  }));
+                        }
+                        catch (...)
+                        {
+                        }
+                        break;
+                    }
+
+                    case ConnectionType::Detached:
+                    {
+                        try
+                        {
+                            std::thread([slot_info, args_tuple = ensure_owned()]() mutable
+                                        {
+                                            try
+                                            {
+                                                std::apply(slot_info->slot, std::move(args_tuple));
+                                            }
+                                            catch (...)
+                                            {
+                                            }
+                                        }).detach();
+                        }
+                        catch (...)
+                        {
+                        }
                         break;
                     }
 
                     case ConnectionType::ThreadPool:
                     {
-                        if (auto pool = slotInfo.threadPool.lock())
+                        if (auto pool = slot_info->thread_pool.lock())
                         {
                             try
                             {
                                 pool->enqueue(
-                                        [slot = std::move(slotInfo.slot),
-                                         argsTuple = refs]() mutable
+                                        [slot_info, args_tuple = ensure_owned()]() mutable
                                         {
                                             try
                                             {
-                                                std::apply(slot, std::move(argsTuple));
+                                                std::apply(slot_info->slot, std::move(args_tuple));
                                             }
                                             catch (...)
                                             {
@@ -445,10 +509,7 @@ namespace HandySignalSlot
             emit(std::move(args)...);
         }
 
-        size_t connectionCount() const
-        {
-            return data_->connectionCount();
-        }
+      
     };
 
 }

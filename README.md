@@ -6,7 +6,7 @@ No dependencies beyond the C++ standard library. No macros. No code generation.
 
 ## Features
 
-- **Three connection modes** — `Direct` (synchronous), `Async` (std::async), `ThreadPool` (built-in thread pool)
+- **Four connection modes** — `Direct`, `Async`, `ThreadPool`, and `Detached`
 - **Thread-safe** — All connect / disconnect / emit operations are protected by `std::shared_mutex`
 - **Automatic lifetime management** — Inherit from `Trackable` or use `shared_ptr` / `weak_ptr`; slots are automatically removed when the target object is destroyed
 - **RAII connection handle** — `Connection` and `ScopedConnection` for fine-grained control over slot lifetime
@@ -43,19 +43,30 @@ target_link_libraries(your_target PRIVATE HandySignalSlot::HandySignalSlot)
 
 Or simply copy the `include/` and `src/` directories into your project and add the two `.cpp` files to your build.
 
+### Connection Modes
+
+- `Direct`: synchronous, invokes the slot immediately on the emitting thread
+- `Async`: starts slots with `std::async` and waits for all async slots before `emit()` returns
+- `ThreadPool`: enqueues slots into a `HandySignalSlot::ThreadPool`
+- `Detached`: starts detached fire-and-forget threads; `emit()` returns without waiting for slot completion
+
+### Compile-Time Member Function Connections
+
+Member functions can be passed as non-type template parameters. This enables the member-thunk fast path for raw pointers and supports automatic lifetime tracking with `shared_ptr` / `weak_ptr`.
+
 
 ## Project Structure
 
 ```
 HandySignalSlot/
 ├── include/
-│   ├── Signal.h            // Signal<Args...> — core signal class
-│   ├── SignalData.h         // Internal slot storage (thread-safe)
+│   ├── Signal.hpp          // Signal<Args...> — core signal class
+│   ├── SignalData.hpp      // Internal slot storage (thread-safe)
 │   ├── SignalDataBase.h     // Abstract base for type erasure
 │   ├── Connection.h         // Connection & ScopedConnection
-│   ├── CommonTypes.h          // 共用类型（ConnectionId、ConnectionType 等）
+│   ├── CommonTypes.h       // Shared types (ConnectionId, ConnectionType, etc.)
 │   ├── Trackable.h          // Trackable base class
-│   └── ThreadPool.h         // Built-in thread pool
+│   └── ThreadPool.hpp       // Built-in thread pool
 ├── src/
 │   ├── Connection.cpp
 │   └── Trackable.cpp

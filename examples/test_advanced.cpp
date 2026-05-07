@@ -351,6 +351,92 @@ void test_exception_threadpool() {
     TEST_PASS();
 }
 
+// Detached 连接方式
+void test_connection_type_detached() {
+    TEST_START("Detached 连接方式");
+
+    if (static_cast<int>(ConnectionType::Detached) != 3) {
+        TEST_FAIL("Detached 枚举值应为3, 实际 " +
+                  std::to_string(static_cast<int>(ConnectionType::Detached)));
+        return;
+    }
+
+    Signal<int> signal;
+    std::atomic<int> callCount(0);
+
+    signal.connect([&callCount](int x) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        callCount.fetch_add(x);
+    }, ConnectionType::Detached);
+
+    signal.emit(1);
+
+    int waited = 0;
+    while (waited < 1000 && callCount.load() != 1) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        waited += 10;
+    }
+
+    if (callCount.load() != 1) {
+        TEST_FAIL("Detached 槽函数未在等待时间内执行完成");
+        return;
+    }
+
+    TEST_PASS();
+}
+
+// weak_ptr 生命周期跟踪的编译期成员函数连接
+struct MethodTemplateWeakReceiver {
+    explicit MethodTemplateWeakReceiver(std::atomic<int>* count)
+        : callCount(count)
+    {}
+
+    void onSignal(int value) {
+        callCount->fetch_add(value);
+    }
+
+    std::atomic<int>* callCount;
+};
+
+void test_template_method_weak_ptr_connection() {
+    TEST_START("weak_ptr 编译期成员函数连接");
+
+    Signal<int> signal;
+    std::atomic<int> callCount(0);
+
+    auto receiver = std::make_shared<MethodTemplateWeakReceiver>(&callCount);
+    std::weak_ptr<MethodTemplateWeakReceiver> weakReceiver = receiver;
+
+    auto conn = signal.connect<&MethodTemplateWeakReceiver::onSignal>(weakReceiver);
+
+    if (!conn.connected()) {
+        TEST_FAIL("连接创建后应为 connected 状态");
+        return;
+    }
+
+    signal.emit(2);
+    if (callCount.load() != 2) {
+        TEST_FAIL("对象存活时应调用成员函数, 实际调用值 " + std::to_string(callCount.load()));
+        return;
+    }
+
+    receiver.reset();
+    signal.emit(3);
+    if (callCount.load() != 2) {
+        TEST_FAIL("对象销毁后不应再调用成员函数, 实际调用值 " + std::to_string(callCount.load()));
+        return;
+    }
+
+    size_t cleaned = signal.cleanupInvalidConnections();
+    if (cleaned != 1 || signal.connectionCount() != 0) {
+        TEST_FAIL("失效 weak_ptr 连接应可被清理, cleaned=" + std::to_string(cleaned) +
+                  ", connectionCount=" + std::to_string(signal.connectionCount()));
+        return;
+    }
+
+    TEST_PASS();
+}
+
 // 测试7：空信号处理
 void test_edge_case_empty_signal() {
     TEST_START("空信号处理");
@@ -1072,6 +1158,12 @@ void run_all_tests() {
     test_exception_direct();
     test_exception_async();
     test_exception_threadpool();
+    std::cout << std::endl;
+
+    // 连接方式和编译期成员函数接口测试
+    std::cout << "【连接方式与成员函数模板测试】" << std::endl;
+    test_connection_type_detached();
+    test_template_method_weak_ptr_connection();
     std::cout << std::endl;
     
     // 边界情况测试

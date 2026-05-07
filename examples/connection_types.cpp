@@ -2,10 +2,11 @@
  * @file connection_types.cpp
  * @brief HandySignalSlot 连接方式示例
  * 
- * 本示例演示 HandySignalSlot 的三种连接方式：
+ * 本示例演示 HandySignalSlot 的四种连接方式：
  * - Direct（直连）：同步执行，在当前线程立即调用
- * - Async（异步）：每次创建新线程执行
+ * - Async（异步）：通过 std::async 并行执行，emit 返回前等待完成
  * - ThreadPool（线程池）：放入线程池队列执行
+ * - Detached（分离线程）：独立线程 fire-and-forget，emit 立即返回
  */
 
 #include <iostream>
@@ -48,10 +49,7 @@ void example2_async_connection()
     
     std::cout << "发出信号线程ID=" << std::this_thread::get_id() << std::endl;
     signal.emit(42);
-    std::cout << "信号发出完成（异步，不等待）" << std::endl;
-    
-    // 等待异步任务完成
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::cout << "信号发出完成（等待本次 Async 槽函数完成）" << std::endl;
 }
 
 // 示例3：ThreadPool（线程池）连接方式
@@ -83,10 +81,32 @@ void example3_threadpool_connection()
     pool->wait();
 }
 
-// 示例4：混合连接方式
-void example4_mixed_connection_types()
+// 示例4：Detached（分离线程）连接方式
+void example4_detached_connection()
 {
-    std::cout << "\n=== 示例4：混合连接方式 ===" << std::endl;
+    std::cout << "\n=== 示例4：Detached（分离线程）连接方式 ===" << std::endl;
+
+    HandySignalSlot::Signal<int> signal;
+
+    // 连接槽函数，使用 Detached 连接方式
+    signal.connect([](int x) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::cout << "Detached 连接: 线程ID=" << std::this_thread::get_id()
+                  << ", 值=" << x << std::endl;
+    }, HandySignalSlot::ConnectionType::Detached);
+
+    std::cout << "发出信号线程ID=" << std::this_thread::get_id() << std::endl;
+    signal.emit(42);
+    std::cout << "信号发出完成（Detached 槽函数仍可能在后台执行）" << std::endl;
+
+    // 示例程序等待一小段时间，方便观察 detached 线程输出
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+}
+
+// 示例5：混合连接方式
+void example5_mixed_connection_types()
+{
+    std::cout << "\n=== 示例5：混合连接方式 ===" << std::endl;
     
     auto pool = std::make_shared<HandySignalSlot::ThreadPool>(4);
     HandySignalSlot::Signal<int> signal;
@@ -107,21 +127,27 @@ void example4_mixed_connection_types()
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         std::cout << "[ThreadPool] 线程池: " << x << std::endl;
     }, HandySignalSlot::ConnectionType::ThreadPool, pool);
+
+    // 分离线程：无需等待结果的后台通知
+    signal.connect([](int x) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        std::cout << "[Detached] 分离线程: " << x << std::endl;
+    }, HandySignalSlot::ConnectionType::Detached);
     
     std::cout << "发出信号 100:" << std::endl;
     signal.emit(100);
     
-    // 等待异步和线程池任务完成
+    // 等待线程池和 detached 任务完成，方便示例输出完整
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     
     pool->shutdown();
     pool->wait();
 }
 
-// 示例5：高频率信号（使用线程池）
-void example5_high_frequency_signals()
+// 示例6：高频率信号（使用线程池）
+void example6_high_frequency_signals()
 {
-    std::cout << "\n=== 示例5：高频率信号（使用线程池） ===" << std::endl;
+    std::cout << "\n=== 示例6：高频率信号（使用线程池） ===" << std::endl;
     
     auto pool = std::make_shared<HandySignalSlot::ThreadPool>(4);
     HandySignalSlot::Signal<int> signal;
@@ -147,10 +173,10 @@ void example5_high_frequency_signals()
     pool->wait();
 }
 
-// 示例6：耗时操作（使用异步或线程池）
-void example6_heavy_computation()
+// 示例7：耗时操作（使用异步或线程池）
+void example7_heavy_computation()
 {
-    std::cout << "\n=== 示例6：耗时操作（使用异步或线程池） ===" << std::endl;
+    std::cout << "\n=== 示例7：耗时操作（使用异步或线程池） ===" << std::endl;
     
     auto pool = std::make_shared<HandySignalSlot::ThreadPool>(4);
     HandySignalSlot::Signal<int> signal;
@@ -186,9 +212,10 @@ void run_connection_types_examples()
     example1_direct_connection();
     example2_async_connection();
     example3_threadpool_connection();
-    example4_mixed_connection_types();
-    example5_high_frequency_signals();
-    example6_heavy_computation();
+    example4_detached_connection();
+    example5_mixed_connection_types();
+    example6_high_frequency_signals();
+    example7_heavy_computation();
     
     std::cout << "\n========================================" << std::endl;
     std::cout << "所有示例执行完成" << std::endl;
