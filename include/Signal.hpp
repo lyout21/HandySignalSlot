@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <functional>
 #include <future>
@@ -42,13 +42,14 @@ namespace HandySignalSlot
         }
 
         template<typename T>
-        void registerConnection(T *obj, std::weak_ptr<SignalDataBase> weak_data, ConnectionId connection_id)
+        bool registerConnection(T *obj, std::weak_ptr<SignalDataBase> weak_data, ConnectionId connection_id)
         {
             if constexpr (std::is_base_of_v<Trackable, T>)
             {
                 if (obj != nullptr)
-                    obj->registerConnection(std::move(weak_data), connection_id);
+                    return obj->registerConnection(std::move(weak_data), connection_id);
             }
+            return false;
         }
 
         /**
@@ -58,13 +59,21 @@ namespace HandySignalSlot
                                ConnectionType type,
                                const std::shared_ptr<ThreadPool> &pool)
         {
+            if (!slot)
+            {
+                return Connection();
+            }
+
             if (type == ConnectionType::ThreadPool && !pool)
             {
                 return Connection();
             }
 
             ConnectionId id = data_->getNextIdAndIncrement();
-            data_->emplaceNewSlot(SlotInfo(std::move(slot), id, type, pool));
+            if (!data_->emplaceNewSlot(SlotInfo(std::move(slot), id, type, pool)))
+            {
+                return Connection();
+            }
             return Connection(this, std::weak_ptr<SignalDataBase>(data_), id);
         }
 
@@ -73,6 +82,11 @@ namespace HandySignalSlot
                                                         const std::shared_ptr<ThreadPool> &pool,
                                                         std::weak_ptr<void> &&token)
         {
+            if (!slot)
+            {
+                return std::make_pair(Connection(), 0);
+            }
+
             if (type == ConnectionType::ThreadPool && !pool)
             {
                 return std::make_pair(Connection(), 0);
@@ -80,7 +94,10 @@ namespace HandySignalSlot
 
             ConnectionId id = data_->getNextIdAndIncrement();
             SlotInfo slot_info(std::move(slot), id, type, pool, std::move(token));
-            data_->emplaceNewSlot(std::move(slot_info));
+            if (!data_->emplaceNewSlot(std::move(slot_info)))
+            {
+                return std::make_pair(Connection(), 0);
+            }
 
             return std::make_pair(Connection(this, std::weak_ptr<SignalDataBase>(data_), id), id);
         }
@@ -92,6 +109,11 @@ namespace HandySignalSlot
                                                         std::weak_ptr<TrackableRecord> &&trackable_record,
                                                         T *trackable_obj)
         {
+            if (!slot)
+            {
+                return std::make_pair(Connection(), 0);
+            }
+
             if (type == ConnectionType::ThreadPool && !pool)
             {
                 return std::make_pair(Connection(), 0);
@@ -99,17 +121,23 @@ namespace HandySignalSlot
 
             ConnectionId id = data_->getNextIdAndIncrement();
             SlotInfo slot_info(std::move(slot), id, type, pool, std::move(trackable_record));
+            bool inserted = false;
 
             if (trackable_obj != nullptr)
             {
-                data_->emplaceNewSlot(std::move(slot_info), [&]
+                inserted = data_->emplaceNewSlot(std::move(slot_info), [&]
                 {
-                    registerConnection(trackable_obj, std::weak_ptr<SignalDataBase>(data_), id);
+                    return registerConnection(trackable_obj, std::weak_ptr<SignalDataBase>(data_), id);
                 });
             }
             else
             {
-                data_->emplaceNewSlot(std::move(slot_info));
+                inserted = data_->emplaceNewSlot(std::move(slot_info));
+            }
+
+            if (!inserted)
+            {
+                return std::make_pair(Connection(), 0);
             }
 
             return std::make_pair(Connection(this, std::weak_ptr<SignalDataBase>(data_), id), id);
@@ -377,9 +405,6 @@ namespace HandySignalSlot
 
         /**
          * @brief 手动清理已失效的自动跟踪连接，返回实际清理数量。
-         *
-         * emit() 只过滤有效快照，不会修改连接列表；需要让 connectionCount()
-         * 排除已失效连接时可调用此接口。
          */
         size_t cleanupInvalidConnections()
         {
@@ -390,7 +415,7 @@ namespace HandySignalSlot
         {
             return data_->connectionCount();
         }
-        
+
         /**
          * @brief 发出信号
          */
@@ -413,8 +438,6 @@ namespace HandySignalSlot
                 return *owned;
             };
 
-            // Async 槽通过 std::async 启动并行执行，future 收集到本地 vector，
-            // 函数末尾 vector 析构时统一等待全部完成（fork-join 语义）。
             std::vector<std::future<void>> async_futures;
 
             for (auto &slot_info : snapshot)

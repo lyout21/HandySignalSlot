@@ -279,13 +279,12 @@ void test_exception_async() {
 void test_exception_threadpool() {
     TEST_START("ThreadPool 连接的异常处理");
     
-    ThreadPoolType pool(4);
     Signal<int> signal;
     std::atomic<int> normalCallCount(0);
     std::atomic<int> exceptionCallCount(0);
     
     // 添加正常槽函数（ThreadPool）
-    auto poolPtr = std::shared_ptr<ThreadPoolType>(&pool, [](ThreadPoolType*) {});  // 非拥有指针
+    auto poolPtr = std::make_shared<ThreadPoolType>(4);
     signal.connect([&normalCallCount](int x) {
         normalCallCount++;
     }, ConnectionType::ThreadPool, poolPtr);
@@ -331,8 +330,8 @@ void test_exception_threadpool() {
         TEST_FAIL("正常槽函数调用次数不正确: 期望 2, 实际 " + 
                   std::to_string(finalNormal) + " (异常调用: " + 
                   std::to_string(finalException) + ")");
-        pool.shutdown();
-        pool.wait();
+        poolPtr->shutdown();
+        poolPtr->wait();
         return;
     }
     
@@ -340,14 +339,14 @@ void test_exception_threadpool() {
         TEST_FAIL("异常槽函数调用次数不正确: 期望 1, 实际 " + 
                   std::to_string(finalException) + " (正常调用: " + 
                   std::to_string(finalNormal) + ")");
-        pool.shutdown();
-        pool.wait();
+        poolPtr->shutdown();
+        poolPtr->wait();
         return;
     }
     
     // 关闭线程池并等待所有工作线程退出
-    pool.shutdown();
-    pool.wait();
+    poolPtr->shutdown();
+    poolPtr->wait();
     TEST_PASS();
 }
 
@@ -521,19 +520,18 @@ void test_edge_case_invalid_connection() {
 void test_edge_case_threadpool_closed() {
     TEST_START("线程池为空或已关闭的处理");
     
-    ThreadPoolType pool(2);
     Signal<int> signal;
     std::atomic<int> callCount(0);
     
     // 添加 ThreadPool 连接
-    auto poolPtr = std::shared_ptr<ThreadPoolType>(&pool, [](ThreadPoolType*) {});  // 非拥有指针
+    auto poolPtr = std::make_shared<ThreadPoolType>(2);
     signal.connect([&callCount](int x) {
         callCount++;
     }, ConnectionType::ThreadPool, poolPtr);
     
     // 关闭线程池
-    pool.shutdown();
-    pool.wait();
+    poolPtr->shutdown();
+    poolPtr->wait();
     
     // 发出信号（应该捕获异常，不会崩溃）
     signal.emit(42);

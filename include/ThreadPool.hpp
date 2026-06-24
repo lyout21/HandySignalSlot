@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <vector>
 #include <thread>
@@ -9,6 +9,8 @@
 #include <functional>
 #include <atomic>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 namespace HandySignalSlot {
 
@@ -29,6 +31,7 @@ private:
     mutable std::mutex queue_mutex_;
     std::condition_variable condition_;
     std::condition_variable not_full_condition_;
+    std::condition_variable idle_condition_;
     std::atomic<bool> stop_;
     std::atomic<State> state_;
     std::atomic<size_t> active_tasks_;
@@ -64,6 +67,7 @@ public:
 
                         task = std::move(tasks_.front());
                         tasks_.pop();
+                        active_tasks_.fetch_add(1, std::memory_order_relaxed);
 
                         if (max_queue_size_ > 0) {
                             not_full_condition_.notify_one();
@@ -71,12 +75,18 @@ public:
                     }
 
                     if (task) {
-                        active_tasks_.fetch_add(1, std::memory_order_relaxed);
                         try {
                             task();
                         } catch (...) {
                         }
-                        active_tasks_.fetch_sub(1, std::memory_order_relaxed);
+
+                        {
+                            std::lock_guard<std::mutex> lock(queue_mutex_);
+                            active_tasks_.fetch_sub(1, std::memory_order_relaxed);
+                            if (tasks_.empty() && active_tasks_.load(std::memory_order_relaxed) == 0) {
+                                idle_condition_.notify_all();
+                            }
+                        }
                     }
                 }
             });
@@ -84,8 +94,7 @@ public:
     }
 
     ~ThreadPool() {
-        shutdown();
-        wait();
+        join();
     }
 
     /**
@@ -234,13 +243,26 @@ public:
         }
     }
 
-    void wait() {
+    void join() {
+        shutdown();
         for (auto& worker : workers_) {
             if (worker.joinable()) {
                 worker.join();
             }
         }
         state_.store(State::Shutdown, std::memory_order_release);
+        idle_condition_.notify_all();
+    }
+
+    void wait() {
+        join();
+    }
+
+    void waitForIdle() {
+        std::unique_lock<std::mutex> lock(queue_mutex_);
+        idle_condition_.wait(lock, [this] {
+            return tasks_.empty() && active_tasks_.load(std::memory_order_relaxed) == 0;
+        });
     }
 
     bool isShutdown() const {

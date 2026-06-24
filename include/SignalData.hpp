@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <algorithm>
 #include <atomic>
@@ -20,7 +20,6 @@ namespace HandySignalSlot
 
     namespace detail
     {
-        // 用于 std::visit 的多 lambda 重载分发助手
         template<class... Ts>
         struct Overloaded : Ts... { using Ts::operator()...; };
         template<class... Ts>
@@ -39,7 +38,6 @@ namespace HandySignalSlot
         class SlotCallable
         {
         public:
-            // Kind 顺序与下方 Storage 备选顺序保持一致
             enum class Kind : unsigned char
             {
                 Empty = 0,
@@ -53,7 +51,6 @@ namespace HandySignalSlot
             using FunctionPtr = void (*)(Args...);
             using StubPtr = void (*)(void*, Args...);
 
-            // 成员函数 thunk 快路径：对象指针 + 静态 stub
             struct Thunk
             {
                 void *object{nullptr};
@@ -68,7 +65,6 @@ namespace HandySignalSlot
                 virtual bool valid() const { return true; }
             };
 
-            // 让 unique_ptr<CustomCallableBase> 能放进 variant 并保留深拷贝语义
             class CustomHolder
             {
             public:
@@ -560,24 +556,35 @@ namespace HandySignalSlot
             return std::shared_lock<std::shared_mutex>(mutex_);
         }
 
-        ConnectionId emplaceNewSlot(SlotInfo&& slot_info)
+        bool emplaceNewSlot(SlotInfo&& slot_info)
         {
-            const ConnectionId id = slot_info.connection_id;
+            if (!slot_info.slot)
+            {
+                return false;
+            }
+
             auto slot_handle = std::make_shared<SlotInfo>(std::move(slot_info));
             auto lock_guard = lock();
             slots_.emplace_back(std::move(slot_handle));
-            return id;
+            return true;
         }
 
         template<typename F>
-        ConnectionId emplaceNewSlot(SlotInfo&& slot_info, F&& pre_emplace)
+        bool emplaceNewSlot(SlotInfo&& slot_info, F&& pre_emplace)
         {
-            const ConnectionId id = slot_info.connection_id;
+            if (!slot_info.slot)
+            {
+                return false;
+            }
+
             auto slot_handle = std::make_shared<SlotInfo>(std::move(slot_info));
             auto lock_guard = lock();
-            std::forward<F>(pre_emplace)();
+            if (!std::forward<F>(pre_emplace)())
+            {
+                return false;
+            }
             slots_.emplace_back(std::move(slot_handle));
-            return id;
+            return true;
         }
 
         /**
@@ -640,9 +647,6 @@ namespace HandySignalSlot
         mutable std::shared_mutex mutex_;
 
     public:
-        /**
-         * @brief 手动清理已失效的自动跟踪连接，返回实际清理数量。
-         */
         size_t cleanupInvalidConnections()
         {
             auto lock_guard = lock();
