@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <future>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -29,27 +30,20 @@ namespace HandySignalSlot
         std::shared_ptr<SignalData<Args...>> data_;
 
         template<typename T>
-        std::weak_ptr<TrackableRecord> getTrackableRecord(T *obj) const
+        std::shared_ptr<T> getSharedTrackableOwner(T *obj) const
         {
             if constexpr (std::is_base_of_v<Trackable, T>)
             {
                 if (obj != nullptr)
                 {
-                    return obj->trackableRecord();
+                    auto owner = obj->sharedTrackableOwner();
+                    if (owner)
+                    {
+                        return std::shared_ptr<T>(owner, obj);
+                    }
                 }
             }
-            return std::weak_ptr<TrackableRecord>();
-        }
-
-        template<typename T>
-        bool registerConnection(T *obj, std::weak_ptr<SignalDataBase> weak_data, ConnectionId connection_id)
-        {
-            if constexpr (std::is_base_of_v<Trackable, T>)
-            {
-                if (obj != nullptr)
-                    return obj->registerConnection(std::move(weak_data), connection_id);
-            }
-            return false;
+            return {};
         }
 
         /**
@@ -95,47 +89,6 @@ namespace HandySignalSlot
             ConnectionId id = data_->getNextIdAndIncrement();
             SlotInfo slot_info(std::move(slot), id, type, pool, std::move(token));
             if (!data_->emplaceNewSlot(std::move(slot_info)))
-            {
-                return std::make_pair(Connection(), 0);
-            }
-
-            return std::make_pair(Connection(this, std::weak_ptr<SignalDataBase>(data_), id), id);
-        }
-
-        template<typename T>
-        std::pair<Connection, ConnectionId> connectImpl(Slot &&slot,
-                                                        ConnectionType type,
-                                                        const std::shared_ptr<ThreadPool> &pool,
-                                                        std::weak_ptr<TrackableRecord> &&trackable_record,
-                                                        T *trackable_obj)
-        {
-            if (!slot)
-            {
-                return std::make_pair(Connection(), 0);
-            }
-
-            if (type == ConnectionType::ThreadPool && !pool)
-            {
-                return std::make_pair(Connection(), 0);
-            }
-
-            ConnectionId id = data_->getNextIdAndIncrement();
-            SlotInfo slot_info(std::move(slot), id, type, pool, std::move(trackable_record));
-            bool inserted = false;
-
-            if (trackable_obj != nullptr)
-            {
-                inserted = data_->emplaceNewSlot(std::move(slot_info), [&]
-                {
-                    return registerConnection(trackable_obj, std::weak_ptr<SignalDataBase>(data_), id);
-                });
-            }
-            else
-            {
-                inserted = data_->emplaceNewSlot(std::move(slot_info));
-            }
-
-            if (!inserted)
             {
                 return std::make_pair(Connection(), 0);
             }
@@ -201,8 +154,12 @@ namespace HandySignalSlot
 
             if constexpr (std::is_base_of_v<Trackable, T>)
             {
-                std::weak_ptr<TrackableRecord> trackable_record = getTrackableRecord(obj);
-                return connectImpl(std::move(slot_func), type, pool, std::move(trackable_record), obj).first;
+                auto owner = getSharedTrackableOwner(obj);
+                if (!owner)
+                {
+                    return Connection();
+                }
+                return connect<Method>(std::move(owner), type, pool);
             }
             else
             {
@@ -260,8 +217,12 @@ namespace HandySignalSlot
 
             if constexpr (std::is_base_of_v<Trackable, T>)
             {
-                std::weak_ptr<TrackableRecord> trackable_record = getTrackableRecord(obj);
-                return connectImpl(std::move(slot_func), type, pool, std::move(trackable_record), obj).first;
+                auto owner = getSharedTrackableOwner(obj);
+                if (!owner)
+                {
+                    return Connection();
+                }
+                return connect(std::move(owner), method, type, pool);
             }
             else
             {
@@ -282,8 +243,12 @@ namespace HandySignalSlot
 
             if constexpr (std::is_base_of_v<Trackable, T>)
             {
-                std::weak_ptr<TrackableRecord> trackable_record = getTrackableRecord(obj);
-                return connectImpl(std::move(slot_func), type, pool, std::move(trackable_record), obj).first;
+                auto owner = getSharedTrackableOwner(obj);
+                if (!owner)
+                {
+                    return Connection();
+                }
+                return connect(std::move(owner), method, type, pool);
             }
             else
             {
@@ -517,9 +482,21 @@ namespace HandySignalSlot
                                             }
                                         });
                             }
+                            catch (const std::exception &error)
+                            {
+                                std::clog << "[HandySignalSlot] ThreadPool delivery failed: "
+                                          << error.what() << '\n';
+                            }
                             catch (...)
                             {
+                                std::clog << "[HandySignalSlot] ThreadPool delivery failed: "
+                                          << "unknown error\n";
                             }
+                        }
+                        else
+                        {
+                            std::clog << "[HandySignalSlot] ThreadPool is unavailable; "
+                                      << "signal delivery skipped\n";
                         }
                         break;
                     }

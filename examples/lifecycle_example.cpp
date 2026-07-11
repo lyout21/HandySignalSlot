@@ -52,10 +52,10 @@ void example2_trackable_destruction()
     HandySignalSlot::Signal<int> signal;
     
     {
-        Handler handler("Handler1");
+        auto handler = std::make_shared<Handler>("Handler1");
         
         // 连接成员函数，对象继承自 Trackable，会自动跟踪生命周期
-        signal.connect(&handler, &Handler::handle);
+        signal.connect(handler, &Handler::handle);
         
         std::cout << "发出信号前，连接数量: " << signal.connectionCount() << std::endl;
         signal.emit(10);  // 正常执行
@@ -252,13 +252,13 @@ void example7_multiple_objects()
     HandySignalSlot::Signal<int> signal;
     
     {
-        Handler handler1(1);
-        Handler handler2(2);
-        Handler handler3(3);
+        auto handler1 = std::make_shared<Handler>(1);
+        auto handler2 = std::make_shared<Handler>(2);
+        auto handler3 = std::make_shared<Handler>(3);
         
-        signal.connect(&handler1, &Handler::handle);
-        signal.connect(&handler2, &Handler::handle);
-        signal.connect(&handler3, &Handler::handle);
+        signal.connect(handler1, &Handler::handle);
+        signal.connect(handler2, &Handler::handle);
+        signal.connect(handler3, &Handler::handle);
         
         std::cout << "发出信号前，连接数量: " << signal.connectionCount() << std::endl;
         signal.emit(10);

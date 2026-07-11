@@ -14,6 +14,18 @@
 
 namespace HandySignalSlot {
 
+namespace detail {
+
+template<typename T>
+struct TypeIdentity {
+    using type = T;
+};
+
+template<typename T>
+using TypeIdentityT = typename TypeIdentity<T>::type;
+
+} // namespace detail
+
 /**
  * @brief 固定大小的线程池，支持任务队列大小限制和优雅关闭。
  */
@@ -144,7 +156,7 @@ public:
     }
 
     template<typename T, typename R, typename... Args>
-    auto enqueue(T* obj, R(T::*method)(Args...), Args&&... args)
+    auto enqueue(T* obj, R(T::*method)(Args...), detail::TypeIdentityT<Args>... args)
         -> std::future<R> {
         if (state_.load(std::memory_order_acquire) != State::Running) {
             throw std::runtime_error("ThreadPool is not running");
@@ -186,7 +198,7 @@ public:
     }
 
     template<typename T, typename R, typename... Args>
-    auto enqueue(const T* obj, R(T::*method)(Args...) const, Args&&... args)
+    auto enqueue(const T* obj, R(T::*method)(Args...) const, detail::TypeIdentityT<Args>... args)
         -> std::future<R> {
         if (state_.load(std::memory_order_acquire) != State::Running) {
             throw std::runtime_error("ThreadPool is not running");

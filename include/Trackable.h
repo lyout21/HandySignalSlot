@@ -39,7 +39,7 @@ namespace HandySignalSlot
 /**
  * @brief 可跟踪对象基类
  */
-    class Trackable
+    class Trackable : public std::enable_shared_from_this<Trackable>
     {
     public:
         Trackable();
@@ -52,6 +52,14 @@ namespace HandySignalSlot
 
     private:
         std::shared_ptr<TrackableRecord> record_;
+
+        /**
+         * @brief 获取由 shared_ptr 管理的 Trackable 所有权。
+         *
+         * 裸指针连接只有在对象本身由 shared_ptr 管理时才允许建立，
+         * 这样 Signal 才能在调用槽函数期间持有安全的 shared_ptr。
+         */
+        std::shared_ptr<Trackable> sharedTrackableOwner();
 
         template<typename... Args>
         friend

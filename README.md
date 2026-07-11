@@ -8,7 +8,7 @@ No dependencies beyond the C++ standard library. No macros. No code generation.
 
 - **Four connection modes** — `Direct`, `Async`, `ThreadPool`, and `Detached`
 - **Thread-safe** — All connect / disconnect / emit operations are protected by `std::shared_mutex`
-- **Automatic lifetime management** — Inherit from `Trackable` or use `shared_ptr` / `weak_ptr`; slots are automatically removed when the target object is destroyed
+- **Automatic lifetime management** — Use `shared_ptr` / `weak_ptr` member-function connections; the signal stores only a `weak_ptr` and removes expired connections automatically
 - **RAII connection handle** — `Connection` and `ScopedConnection` for fine-grained control over slot lifetime
 - **Block / Unblock** — Temporarily suppress a connection without disconnecting
 - **Exception-safe emit** — Exceptions thrown inside slots are caught and swallowed, ensuring all remaining slots still execute
@@ -54,6 +54,8 @@ Or simply copy the `include/` and `src/` directories into your project and add t
 
 Member functions can be passed as non-type template parameters. This enables the member-thunk fast path for raw pointers and supports automatic lifetime tracking with `shared_ptr` / `weak_ptr`.
 
+For lifecycle-safe member-function connections, the target must be managed by `shared_ptr` (or passed as `weak_ptr`). A raw pointer to a `Trackable` object that is not managed by `shared_ptr` is rejected, because its destruction cannot be synchronized with concurrent signal emission.
+
 
 ## Project Structure
 
@@ -86,6 +88,7 @@ HandySignalSlot/
 |--------|---------|-------------|
 | `HANDYSIGNALSLOT_BUILD_SHARED` | `OFF` | Build as shared library instead of static |
 | `HANDYSIGNALSLOT_BUILD_EXAMPLES` | `ON` | Build example / test executables |
+| `HANDYSIGNALSLOT_BUILD_TESTS` | `ON` | Build regression tests registered with CTest |
 
 ## License
 

@@ -89,6 +89,18 @@ namespace HandySignalSlot
         return record_;
     }
 
+    std::shared_ptr<Trackable> Trackable::sharedTrackableOwner()
+    {
+        try
+        {
+            return shared_from_this();
+        }
+        catch (const std::bad_weak_ptr &)
+        {
+            return {};
+        }
+    }
+
     bool Trackable::registerConnection(std::weak_ptr<SignalDataBase> data, ConnectionId id) const
     {
         if (record_)

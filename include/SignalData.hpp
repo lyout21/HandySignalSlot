@@ -607,8 +607,9 @@ namespace HandySignalSlot
             }
         }
 
-        size_t connectionCount() const
+        size_t connectionCount()
         {
+            cleanupInvalidConnections();
             auto lock_guard = sharedLock();
             return size();
         }
@@ -616,9 +617,10 @@ namespace HandySignalSlot
         /**
          * @brief 为 emit 获取有效槽快照：只读过滤无效连接，不修改槽列表。
          */
-        std::vector<SlotHandle> getSlotsSnapshot() const
+        std::vector<SlotHandle> getSlotsSnapshot()
         {
             std::vector<SlotHandle> result;
+            bool foundInvalidConnection = false;
             {
                 auto lock_guard = sharedLock();
                 if (empty())
@@ -628,12 +630,25 @@ namespace HandySignalSlot
                 result.reserve(slots_.size());
                 for (const auto &slot_info : slots_)
                 {
-                    if (slot_info && !slot_info->trackedObjectExpired() && !slot_info->blocked && slot_info->slot)
+                    if (!slot_info || slot_info->trackedObjectExpired())
+                    {
+                        foundInvalidConnection = true;
+                        continue;
+                    }
+
+                    if (!slot_info->blocked && slot_info->slot)
                     {
                         result.push_back(slot_info);
                     }
                 }
             }
+
+            // 正常路径只遍历一次；只有发现失效连接时才进行独占清理。
+            if (foundInvalidConnection)
+            {
+                cleanupInvalidConnections();
+            }
+
             return result;
         }
 

@@ -427,7 +427,7 @@ void test_template_method_weak_ptr_connection() {
     }
 
     size_t cleaned = signal.cleanupInvalidConnections();
-    if (cleaned != 1 || signal.connectionCount() != 0) {
+    if (cleaned != 0 || signal.connectionCount() != 0) {
         TEST_FAIL("失效 weak_ptr 连接应可被清理, cleaned=" + std::to_string(cleaned) +
                   ", connectionCount=" + std::to_string(signal.connectionCount()));
         return;
