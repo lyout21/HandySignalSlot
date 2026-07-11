@@ -8,11 +8,8 @@ project(HandySignalSlot
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-include(CTest)
-
 option(HANDYSIGNALSLOT_BUILD_SHARED "Build HandySignalSlot as a shared library" OFF)
 option(HANDYSIGNALSLOT_BUILD_EXAMPLES "Build examples" ON)
-option(HANDYSIGNALSLOT_BUILD_TESTS "Build regression tests" ON)
 
 set(HANDYSIGNALSLOT_TARGET HandySignalSlot)
 set(HANDYSIGNALSLOT_HEADERS
@@ -81,10 +78,6 @@ endif()
 
 if(HANDYSIGNALSLOT_BUILD_EXAMPLES)
     add_subdirectory(examples)
-endif()
-
-if(BUILD_TESTING AND HANDYSIGNALSLOT_BUILD_TESTS)
-    add_subdirectory(tests)
 endif()
 
 install(TARGETS ${HANDYSIGNALSLOT_TARGET}

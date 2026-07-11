@@ -88,7 +88,6 @@ HandySignalSlot/
 |--------|---------|-------------|
 | `HANDYSIGNALSLOT_BUILD_SHARED` | `OFF` | Build as shared library instead of static |
 | `HANDYSIGNALSLOT_BUILD_EXAMPLES` | `ON` | Build example / test executables |
-| `HANDYSIGNALSLOT_BUILD_TESTS` | `ON` | Build regression tests registered with CTest |
 
 ## License
 
